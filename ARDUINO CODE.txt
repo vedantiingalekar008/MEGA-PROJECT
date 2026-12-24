@@ -1,0 +1,306 @@
+#include <Servo.h>
+
+// ==================================================
+//                 PIN CONFIGURATION
+// ==================================================
+
+// IR Obstacle Detection Sensor
+#define IR_PIN 2
+
+// HW-080 Moisture Sensor
+#define MOISTURE_PIN A0
+
+// SG90 Servo Motor
+#define SERVO_PIN 9
+
+
+// ==================================================
+//                  SERVO SETTINGS
+// ==================================================
+
+const int CENTER_ANGLE = 65;
+const int DRY_ANGLE = 10;    // Tilt LEFT
+const int WET_ANGLE = 120;   // Tilt RIGHT
+
+const int SERVO_STEP_DELAY = 15;
+
+
+// ==================================================
+//                SENSOR SETTINGS
+// ==================================================
+
+// Common IR sensor: LOW = Object detected
+const int OBJECT_DETECTED = LOW;
+
+// Moisture classification threshold
+const int MOISTURE_THRESHOLD = 40;
+
+
+// ==================================================
+//              MOISTURE CALIBRATION
+// ==================================================
+
+const int DRY_RAW = 800;
+const int WET_RAW = 400;
+
+
+// ==================================================
+//                    TIMINGS
+// ==================================================
+
+const int GARBAGE_SETTLE_TIME = 500;
+const int TILT_HOLD_TIME = 1500;
+const int RETURN_DELAY = 500;
+
+
+// ==================================================
+//                  SERVO OBJECT
+// ==================================================
+
+Servo sortingServo;
+
+
+// ==================================================
+//                 IR SENSOR READING
+// ==================================================
+
+bool detectGarbage() {
+
+  int detectionCount = 0;
+
+  for (int i = 0; i < 5; i++) {
+
+    int sensorValue = digitalRead(IR_PIN);
+
+    Serial.print("IR Sensor Output: ");
+    Serial.println(sensorValue);
+
+    if (sensorValue == OBJECT_DETECTED) {
+      detectionCount++;
+    }
+
+    delay(100);
+  }
+
+  // At least 3 out of 5 readings
+  return (detectionCount >= 3);
+}
+
+
+// ==================================================
+//             MOISTURE SENSOR READING
+// ==================================================
+
+int readMoisture() {
+
+  long total = 0;
+
+  for (int i = 0; i < 20; i++) {
+
+    total += analogRead(MOISTURE_PIN);
+
+    delay(10);
+  }
+
+  return total / 20;
+}
+
+
+// ==================================================
+//           MOISTURE PERCENTAGE CALCULATION
+// ==================================================
+
+int getMoisturePercentage(int rawValue) {
+
+  int percentage = map(
+    rawValue,
+    DRY_RAW,
+    WET_RAW,
+    0,
+    100
+  );
+
+  return constrain(percentage, 0, 100);
+}
+
+
+// ==================================================
+//              SMOOTH SERVO MOVEMENT
+// ==================================================
+
+void moveServoSmooth(int targetAngle) {
+
+  int currentAngle = sortingServo.read();
+
+  if (targetAngle > currentAngle) {
+
+    for (int angle = currentAngle;
+         angle <= targetAngle;
+         angle++) {
+
+      sortingServo.write(angle);
+      delay(SERVO_STEP_DELAY);
+    }
+
+  } else {
+
+    for (int angle = currentAngle;
+         angle >= targetAngle;
+         angle--) {
+
+      sortingServo.write(angle);
+      delay(SERVO_STEP_DELAY);
+    }
+  }
+}
+
+
+// ==================================================
+//             WAIT FOR GARBAGE REMOVAL
+// ==================================================
+
+void waitForGarbageRemoval() {
+
+  Serial.println("\nWaiting for garbage removal...");
+
+  while (digitalRead(IR_PIN) == OBJECT_DETECTED) {
+
+    delay(100);
+  }
+
+  Serial.println("Garbage removed.");
+}
+
+
+// ==================================================
+//               GARBAGE SORTING
+// ==================================================
+
+void sortGarbage() {
+
+  Serial.println("\n================================");
+  Serial.println("       GARBAGE DETECTED");
+  Serial.println("================================");
+
+  delay(GARBAGE_SETTLE_TIME);
+
+
+  // Read moisture sensor
+  int moistureRaw = readMoisture();
+
+  int moisturePercent =
+      getMoisturePercentage(moistureRaw);
+
+
+  // Display readings
+  Serial.println("\n--- SENSOR READINGS ---");
+
+  Serial.print("IR Sensor Output: ");
+  Serial.println(digitalRead(IR_PIN));
+
+  Serial.print("Moisture Raw Value: ");
+  Serial.print(moistureRaw);
+  Serial.println(" / 1023");
+
+  Serial.print("Moisture Percentage: ");
+  Serial.print(moisturePercent);
+  Serial.println("%");
+
+
+  // Classify garbage
+  Serial.println("\n--- CLASSIFICATION ---");
+
+  if (moisturePercent >= MOISTURE_THRESHOLD) {
+
+    Serial.println("Garbage Type: WET WASTE");
+    Serial.println("Sorting Direction: RIGHT");
+
+    Serial.print("Servo Target Angle: ");
+    Serial.println(WET_ANGLE);
+
+    moveServoSmooth(WET_ANGLE);
+
+  } else {
+
+    Serial.println("Garbage Type: DRY WASTE");
+    Serial.println("Sorting Direction: LEFT");
+
+    Serial.print("Servo Target Angle: ");
+    Serial.println(DRY_ANGLE);
+
+    moveServoSmooth(DRY_ANGLE);
+  }
+
+
+  // Allow garbage to fall
+  Serial.println("\nGarbage being discharged...");
+
+  delay(TILT_HOLD_TIME);
+
+
+  // Return cardboard to centre
+  Serial.println("Returning servo to centre...");
+
+  moveServoSmooth(CENTER_ANGLE);
+
+  Serial.print("Servo Position: ");
+  Serial.println(CENTER_ANGLE);
+
+  delay(RETURN_DELAY);
+
+
+  // Wait until garbage is removed
+  waitForGarbageRemoval();
+
+
+  Serial.println("\n================================");
+  Serial.println("SYSTEM READY FOR NEXT GARBAGE");
+  Serial.println("================================");
+}
+
+
+// ==================================================
+//                      SETUP
+// ==================================================
+
+void setup() {
+
+  Serial.begin(9600);
+
+  pinMode(IR_PIN, INPUT);
+
+  pinMode(MOISTURE_PIN, INPUT);
+
+  sortingServo.attach(SERVO_PIN);
+
+  sortingServo.write(CENTER_ANGLE);
+
+  delay(1000);
+
+  Serial.println("\n================================");
+  Serial.println(" AUTOMATIC WASTE SEGREGATION");
+  Serial.println("================================");
+
+  Serial.println("IR Sensor: Initialized");
+  Serial.println("Moisture Sensor: Initialized");
+  Serial.println("Servo Motor: Initialized");
+
+  Serial.println("\nSystem Ready.");
+  Serial.println("Waiting for garbage...");
+}
+
+
+// ==================================================
+//                    MAIN LOOP
+// ==================================================
+
+void loop() {
+
+  if (detectGarbage()) {
+
+    sortGarbage();
+
+  }
+
+  delay(100);
+}
